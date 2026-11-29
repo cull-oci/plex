@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+metadata=${1:-app/metadata.yaml}
+full=$(yq -er '.channels.stable.version' "$metadata")
+if [[ ! $full =~ ^([0-9]+\.[0-9]+)\.[0-9]+\.[0-9]+-[0-9a-f]+$ ]]; then
+  echo "Invalid stable Plex version in $metadata: $full" >&2
+  exit 1
+fi
+minor=${BASH_REMATCH[1]}
+short=${full%-*}
+
+for arch in amd64 arm64; do
+  checksum=$(ARCH=$arch yq -er '.channels.stable.checksum[strenv(ARCH)]' "$metadata")
+  if [[ ! $checksum =~ ^sha1:[0-9a-f]{40}$ ]]; then
+    echo "Invalid $arch checksum in $metadata: $checksum" >&2
+    exit 1
+  fi
+done
+
+printf 'full=%s\nminor=%s\ntags=%s %s %s %s\n' "$full" "$minor" "$full" "$short" "${short%.*}" "$minor"

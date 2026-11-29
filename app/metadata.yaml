@@ -1,0 +1,6 @@
+channels:
+  stable:
+    version: 1.43.5.11079-b3b13e506
+    checksum:
+      amd64: sha1:a0a0b8fa92aeea65128af07b7c6cffc994ab8795
+      arm64: sha1:c41c4f502d9b02be26e924f30726843f9e1f114f

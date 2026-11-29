@@ -1,0 +1,38 @@
+name: Quality - hk Checks
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  hk:
+    name: hk Check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write # upload SARIF findings to GitHub Code Scanning
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup mise
+        uses: jdx/mise-action@v5.5.0
+
+      - name: Run hk checks
+        run: hk check --all --no-fail-fast --sarif hk.sarif
+
+      - name: Upload SARIF
+        if: ${{ !cancelled() && hashFiles('hk.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@v4.39.5
+        with:
+          sarif_file: hk.sarif
+          category: hk

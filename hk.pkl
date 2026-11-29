@@ -1,0 +1,36 @@
+amends "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Config.pkl"
+
+import "package://github.com/jdx/hk/releases/download/v2.15.0/hk@2.15.0#/Builtins.pkl"
+
+exclude = List(".config/mise/locks/**", ".config/mise/mise.lock")
+
+steps {
+  ["editorconfig-checker"] = Builtins.editorconfig_checker
+  ["dockerfmt"] {
+    glob = List("**/Containerfile")
+    check = "dockerfmt --check {{files}}"
+    check_diff = "dockerfmt --diff {{files}}"
+    fix = "dockerfmt --write {{files}}"
+  }
+  ["go-fmt"] = Builtins.go_fmt
+  ["golangci-lint"] = (Builtins.golangci_lint) {
+    env {
+      ["CGO_ENABLED"] = "0"
+      ["GOOS"] = "linux"
+    }
+  }
+  ["hadolint"] = Builtins.hadolint
+  ["jactionlint"] = Builtins.jactionlint
+  ["markdownlint"] = Builtins.markdown_lint
+  ["oxfmt"] = (Builtins.oxfmt) {
+    check_diff = null
+  }
+  ["pkl"] = Builtins.pkl
+  ["pkl-format"] = (Builtins.pkl_format) {
+    depends = "pkl"
+  }
+  ["renovate-config-validator"] {
+    glob = List(".github/renovate.json5")
+    check = "renovate-config-validator --strict --no-global {{files}}"
+  }
+}

@@ -1,0 +1,383 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/scripts/image-fingerprint"
+      - ".github/scripts/plex-metadata"
+      - ".github/workflows/release.yaml"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Publish even if the runtime image matches the current release
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release:
+    name: Build and sign candidate
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write # push images, Cosign bundles, and OCI attestation referrers to GHCR
+      id-token: write # mint GitHub OIDC tokens for keyless Sigstore signing
+      attestations: write # store SLSA provenance and SPDX SBOM attestations
+      artifact-metadata: write # create GitHub artifact storage records via actions/attest
+    outputs:
+      published: ${{ steps.compare.outputs.changed }}
+      image: ${{ steps.meta.outputs.image }}
+      tags: ${{ steps.version.outputs.tags }}
+      index: ${{ steps.push.outputs.digest }}
+      children: ${{ steps.digests.outputs.children }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract and validate metadata
+        id: version
+        run: .github/scripts/plex-metadata >> "$GITHUB_OUTPUT"
+
+      - name: Login to GitHub Container Registry
+        uses: redhat-actions/podman-login@v2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare image metadata
+        id: meta
+        env:
+          FULL: ${{ steps.version.outputs.full }}
+        run: |
+          set -euo pipefail
+          epoch=$(git log -1 --format=%ct -- app)
+          created=$(date -u -d "@${epoch}" +%Y-%m-%dT%H:%M:%SZ)
+          cat <<EOF >> "$GITHUB_OUTPUT"
+          image=ghcr.io/${GITHUB_REPOSITORY,,}
+          annotations<<__ANNOTATIONS__
+          org.opencontainers.image.title=Plex Media Server
+          org.opencontainers.image.url=https://github.com/${GITHUB_REPOSITORY}
+          org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}
+          org.opencontainers.image.vendor=${GITHUB_REPOSITORY_OWNER}
+          org.opencontainers.image.version=${FULL}
+          org.opencontainers.image.created=${created}
+          org.opencontainers.image.revision=${GITHUB_SHA}
+          __ANNOTATIONS__
+          EOF
+
+      - name: Build reproducible multi-arch image
+        id: build
+        uses: redhat-actions/buildah-build@v3.1.0
+        with:
+          tags: ${{ steps.meta.outputs.image }}:sha-${{ github.sha }}
+          labels: ${{ steps.meta.outputs.annotations }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          containerfiles: |
+            app/Containerfile
+          context: app
+          oci: true
+          platforms: linux/amd64,linux/arm64
+          extra-args: |
+            --source-date-epoch=0
+            --rewrite-timestamp
+
+      - name: Compare runtime image against existing release
+        id: compare
+        env:
+          CANDIDATE: ${{ steps.build.outputs.tags }}
+          FORCE: ${{ inputs.force }}
+          FULL: ${{ steps.version.outputs.full }}
+          IMAGE: ${{ steps.meta.outputs.image }}
+          TAGS: ${{ steps.version.outputs.tags }}
+        run: |
+          set -euo pipefail
+          if [[ "${FORCE}" == "true" ]]; then
+            echo "Force publish requested; skipping runtime fingerprint check."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          baseline="${IMAGE}:${FULL}"
+          if ! skopeo inspect --raw "docker://${baseline}" > "${RUNNER_TEMP}/baseline-index.json" 2>/dev/null; then
+            echo "No existing release found at ${baseline}."
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          baseline_digest=$(skopeo manifest-digest "${RUNNER_TEMP}/baseline-index.json")
+
+          changed=false
+          if ! jq -e '
+            ([.manifests[] | (.platform.os + "/" + .platform.architecture)] | sort) == ["linux/amd64", "linux/arm64"]
+            and all(.manifests[]; .digest | test("^sha256:[0-9a-f]{64}$"))
+          ' "${RUNNER_TEMP}/baseline-index.json" >/dev/null; then
+            echo "Baseline index ${baseline} has unexpected platform descriptors; publishing."
+            changed=true
+          fi
+
+          if [[ "${changed}" == "false" ]]; then
+            for arch in amd64 arm64; do
+              child_json=$(skopeo inspect --raw --config "containers-storage:${CANDIDATE}-linux${arch}")
+              jq -e --arg arch "${arch}" '.os == "linux" and .architecture == $arch' >/dev/null <<< "${child_json}"
+              local_fp=$(.github/scripts/image-fingerprint <<< "${child_json}")
+
+              remote_fp=""
+              if remote_json=$(skopeo inspect --raw --config --override-os linux --override-arch "${arch}" "docker://${IMAGE}@${baseline_digest}" 2>/dev/null); then
+                remote_fp=$(.github/scripts/image-fingerprint <<< "${remote_json}" || true)
+              fi
+              echo "linux/${arch}: local=${local_fp} remote=${remote_fp:-unavailable}"
+              if [[ -z "${remote_fp}" || "${local_fp}" != "${remote_fp}" ]]; then
+                changed=true
+              fi
+            done
+          fi
+
+          if [[ "${changed}" == "false" ]]; then
+            read -ra tags <<< "${TAGS}"
+            for tag in "${tags[@]}"; do
+              if ! skopeo inspect --raw "docker://${IMAGE}:${tag}" > "${RUNNER_TEMP}/tag-index.json" 2>/dev/null; then
+                echo "Alias ${IMAGE}:${tag} is missing; publishing."
+                changed=true
+                break
+              fi
+              tag_digest=$(skopeo manifest-digest "${RUNNER_TEMP}/tag-index.json")
+              if [[ "${tag_digest}" != "${baseline_digest}" ]]; then
+                echo "Alias ${IMAGE}:${tag} points to ${tag_digest}, expected ${baseline_digest}; publishing."
+                changed=true
+                break
+              fi
+            done
+          fi
+
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          if [[ "${changed}" == "false" ]]; then
+            {
+              printf '### Skipped publishing %s:%s\n\n' "${IMAGE}" "${FULL}"
+              printf "Image layers and runtime config match \`%s\` for \`linux/amd64\` and \`linux/arm64\`.\n" "${baseline}"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # FIXME: Remove once redhat-actions/buildah-build applies `annotations` to
+      # multi-arch OCI Image Indexes natively:
+      # https://github.com/redhat-actions/buildah-build/issues/224
+      # https://github.com/redhat-actions/buildah-build/pull/225
+      - name: Annotate multi-arch OCI image index
+        if: steps.compare.outputs.changed == 'true'
+        env:
+          CANDIDATE: ${{ steps.build.outputs.tags }}
+          ANNOTATIONS: ${{ steps.meta.outputs.annotations }}
+        run: |
+          set -euo pipefail
+          ann_args=()
+          while IFS= read -r line; do
+            [[ -n "${line}" ]] && ann_args+=(--annotation "${line}")
+          done <<< "${ANNOTATIONS}"
+
+          podman manifest annotate --index "${ann_args[@]}" "${CANDIDATE}"
+
+      - name: Push multi-arch image to GitHub Container Registry
+        id: push
+        if: steps.compare.outputs.changed == 'true'
+        uses: redhat-actions/push-to-registry@v3.0.0
+        with:
+          tags: ${{ steps.build.outputs.tags }}
+          extra-args: |
+            --format=oci
+            --compression-format=zstd
+            --force-compression
+
+      - name: Read platform digests from the pushed index
+        id: digests
+        if: steps.compare.outputs.changed == 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          INDEX: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          children=$(skopeo inspect --raw "docker://${IMAGE}@${INDEX}" | jq -ce '
+            [.manifests[] | {platform: (.platform.os + "/" + .platform.architecture), digest}]
+            | sort_by(.platform)
+            | select(map(.platform) == ["linux/amd64", "linux/arm64"])
+            | select(all(.[]; .digest | test("^sha256:[0-9a-f]{64}$")))
+          ')
+          echo "children=${children}" >> "$GITHUB_OUTPUT"
+
+      - name: Install Cosign
+        if: steps.compare.outputs.changed == 'true'
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Sign multi-arch image and child manifests (Cosign keyless)
+        if: steps.compare.outputs.changed == 'true'
+        env:
+          IMAGE: ${{ steps.meta.outputs.image }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          cosign sign --yes --recursive "${IMAGE}@${DIGEST}"
+
+      - name: Attest SLSA Build Provenance (multi-arch index)
+        if: steps.compare.outputs.changed == 'true'
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ steps.meta.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-version: ${{ steps.version.outputs.full }}
+          push-to-registry: true
+
+  attest-platform:
+    name: Attest ${{ matrix.platform }}
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.release.outputs.children) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Login to GitHub Container Registry
+        uses: redhat-actions/podman-login@v2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest platform provenance
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ needs.release.outputs.image }}
+          subject-digest: ${{ matrix.digest }}
+          push-to-registry: true
+
+      - name: Generate platform SPDX SBOM
+        uses: anchore/sbom-action@v0.24.4
+        with:
+          image: ${{ needs.release.outputs.image }}@${{ matrix.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      - name: Attest platform SPDX SBOM
+        uses: actions/attest@v4.2.2
+        with:
+          subject-name: ${{ needs.release.outputs.image }}
+          subject-digest: ${{ matrix.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+  verify:
+    name: Verify candidate
+    needs: [release, attest-platform]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - name: Login to GitHub Container Registry
+        uses: redhat-actions/podman-login@v2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@v4.1.4
+
+      - name: Verify signatures, provenance and platform SBOMs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ needs.release.outputs.image }}
+          INDEX: ${{ needs.release.outputs.index }}
+          CHILDREN: ${{ needs.release.outputs.children }}
+        run: |
+          set -euo pipefail
+          workflow="${GITHUB_REPOSITORY}/.github/workflows/release.yaml"
+          policy=(--repo "$GITHUB_REPOSITORY" --signer-workflow "$workflow"
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners)
+          children=$(jq -er '.[].digest' <<< "$CHILDREN")
+          while IFS= read -r digest; do
+            ref="${IMAGE}@${digest}"
+            cosign verify --certificate-identity "https://github.com/${workflow}@${GITHUB_REF}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$ref" >/dev/null
+            gh attestation verify "oci://${ref}" "${policy[@]}"
+            if [[ $digest != "$INDEX" ]]; then
+              gh attestation verify "oci://${ref}" "${policy[@]}" --predicate-type https://spdx.dev/Document/v2.3
+            fi
+          done <<< "$(printf '%s\n' "$INDEX" "$children")"
+
+  promote:
+    name: Publish version tags
+    needs: [release, verify]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Login to GitHub Container Registry
+        uses: redhat-actions/podman-login@v2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Promote verified index and check aliases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ needs.release.outputs.image }}
+          INDEX: ${{ needs.release.outputs.index }}
+          CHILDREN: ${{ needs.release.outputs.children }}
+          TAGS: ${{ needs.release.outputs.tags }}
+        run: |
+          set -euo pipefail
+          head=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq .object.sha)
+          if [[ $head != "$GITHUB_SHA" ]]; then
+            compare=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${head}")
+            if ! jq -e '
+              .status == "ahead"
+              and (.files | type) == "array"
+              and (.files | length) < 300
+              and all(.files[]; [.filename, (.previous_filename // empty)] | all(test("^(app/|\\.github/scripts/(plex-metadata|image-fingerprint)$|\\.github/workflows/release\\.yaml$)") | not))
+            ' >/dev/null <<< "$compare"; then
+              echo "::error::main moved to ${head} with release-relevant changes. Skipping promotion of ${GITHUB_SHA}."
+              exit 1
+            fi
+            echo "main moved to ${head} with no release-relevant changes; continuing promotion of ${GITHUB_SHA}."
+          fi
+          read -ra tags <<< "$TAGS"
+          for tag in "${tags[@]}"; do
+            alias_ref="docker://${IMAGE}:${tag}"
+            skopeo copy --all --preserve-digests "docker://${IMAGE}@${INDEX}" "$alias_ref"
+            skopeo inspect --raw "$alias_ref" > "$RUNNER_TEMP/index.json"
+            actual=$(skopeo manifest-digest "$RUNNER_TEMP/index.json")
+            if [[ $actual != "$INDEX" ]]; then
+              echo "::error::${tag} resolves to ${actual}, expected ${INDEX}"
+              exit 1
+            fi
+          done
+          {
+            printf '### Published %s\n\nTags: %s\n\nIndex: %s\n\n' "$IMAGE" "$TAGS" "$INDEX"
+            jq -r '.[] | "- \(.platform): \(.digest)"' <<< "$CHILDREN"
+          } >> "$GITHUB_STEP_SUMMARY"
