@@ -54,7 +54,8 @@ jobs:
         run: |
           set -euo pipefail
           podman image inspect -f '{{.Size}}' "localhost/plex:pr-${ARCH}" > "${RUNNER_TEMP}/size-${ARCH}.txt"
-          skopeo inspect --raw --config "containers-storage:localhost/plex:pr-${ARCH}" | .github/scripts/image-fingerprint > "${RUNNER_TEMP}/fingerprint-${ARCH}.txt"
+          # Ubuntu AppArmor restricts unprivileged user namespaces and has no skopeo profile, so enter the namespace via podman.
+          podman unshare skopeo inspect --raw --config "containers-storage:localhost/plex:pr-${ARCH}" | .github/scripts/image-fingerprint > "${RUNNER_TEMP}/fingerprint-${ARCH}.txt"
           podman save --format docker-archive -o "${RUNNER_TEMP}/plex-${ARCH}.tar" "localhost/plex:pr-${ARCH}"
 
       - name: Upload linux/${{ matrix.arch }} image artifact

@@ -129,7 +129,8 @@ jobs:
 
           if [[ "${changed}" == "false" ]]; then
             for arch in amd64 arm64; do
-              child_json=$(skopeo inspect --raw --config "containers-storage:${CANDIDATE}-linux${arch}")
+              # Ubuntu AppArmor restricts unprivileged user namespaces and has no skopeo profile, so enter the namespace via podman.
+              child_json=$(podman unshare skopeo inspect --raw --config "containers-storage:${CANDIDATE}-linux${arch}")
               jq -e --arg arch "${arch}" '.os == "linux" and .architecture == $arch' >/dev/null <<< "${child_json}"
               local_fp=$(.github/scripts/image-fingerprint <<< "${child_json}")
 
