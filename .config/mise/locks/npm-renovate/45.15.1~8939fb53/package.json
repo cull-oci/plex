@@ -1,6 +1,11 @@
 {
   "name": "mise-npm-install",
   "private": true,
+  "aube": {
+    "allowBuilds": {
+      "re2": true
+    }
+  },
   "dependencies": {
     "renovate": "45.15.1"
   }

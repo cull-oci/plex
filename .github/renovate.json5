@@ -15,12 +15,12 @@
       description: "Update Plex Media Server stable version and per-architecture checksums in app/metadata.yaml",
       managerFilePatterns: ["/^app/metadata\\.yaml$/"],
       matchStrings: [
-        "  stable:\\n    version: (?<currentValue>[^\\s]+)\\n    checksum:\\n      (?<currentDigest>amd64: sha1:[0-9a-f]{40}\\n      arm64: sha1:[0-9a-f]{40})(?=\\n|$)",
+        "  stable:\\n    version: (?<currentValue>[^\\s]+)\\n    checksum:\\n      (?<currentDigest>amd64: sha1:[0-9a-f]{40}\\n      arm64: sha1:[0-9a-f]{40})(?:\\n|$)",
       ],
       depNameTemplate: "plex-stable",
       datasourceTemplate: "custom.plex-stable",
       versioningTemplate: "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-[0-9a-f]+$",
-      autoReplaceStringTemplate: "  stable:\n    version: {{{newValue}}}\n    checksum:\n      {{{newDigest}}}",
+      autoReplaceStringTemplate: "  stable:\n    version: {{{newValue}}}\n    checksum:\n      {{{newDigest}}}\n",
     },
   ],
   packageRules: [
