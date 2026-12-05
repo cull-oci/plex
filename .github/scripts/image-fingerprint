@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Hash an OCI image's platform, uncompressed layer diff_ids, and runtime config
+# fields from `skopeo inspect --raw --config` JSON on stdin.
+normalized=$(
+  jq -ceS '
+    (.config // {}) as $cfg
+    | select((.rootfs.diff_ids | type) == "array" and (.rootfs.diff_ids | length) > 0)
+    | {
+        os,
+        architecture,
+        variant: (.variant // ""),
+        diff_ids: .rootfs.diff_ids,
+        config: {
+          User: ($cfg.User // ""),
+          ExposedPorts: ($cfg.ExposedPorts // {}),
+          Env: ($cfg.Env // []),
+          Entrypoint: ($cfg.Entrypoint // []),
+          Cmd: ($cfg.Cmd // []),
+          Volumes: ($cfg.Volumes // {}),
+          WorkingDir: ($cfg.WorkingDir // ""),
+          StopSignal: ($cfg.StopSignal // ""),
+        },
+      }
+  '
+)
+
+printf '%s\n' "${normalized}" | sha256sum | awk '{ print "sha256:" $1 }'

@@ -1,4 +1,79 @@
 {
   $schema: "https://docs.renovatebot.com/renovate-schema.json",
   extends: ["local>cull-oci/renovate-config"],
+  customDatasources: {
+    "plex-stable": {
+      defaultRegistryUrlTemplate: "https://plex.tv/api/downloads/5.json",
+      transformTemplates: [
+        '( $linux := computer.Linux; $amd64 := ($linux.releases[distro = "debian" and build = "linux-x86_64"])[0].checksum; $arm64 := ($linux.releases[distro = "debian" and build = "linux-aarch64"])[0].checksum; $section := function($title, $s) { ( $lines := $type($s) = "string" ? $filter($map($split($s, /\\r?\\n/), $trim), function($l) { $length($l) > 0 }) : []; $count($lines) > 0 ? "#### " & $title & "\\n- " & $join($lines, "\\n- ") ) }; $sections := [$section("Added", $linux.items_added), $section("Fixed", $linux.items_fixed)]; $changelogUrl := "https://forums.plex.tv/t/plex-media-server/30447"; $validSha1 := function($h) { $type($h) = "string" and $contains($h, /^[0-9a-f]{40}$/) }; $current := "{{{currentValue}}}"; $latest := $type($linux.version) = "string" and $length($trim($linux.version)) > 0 and $validSha1($amd64) and $validSha1($arm64) ? { "version": $linux.version, "releaseTimestamp": $type($linux.release_date) = "number" and $linux.release_date > 0 ? $fromMillis($linux.release_date * 1000), "digest": "amd64: sha1:" & $amd64 & "\\n      arm64: sha1:" & $arm64, "changelogUrl": $changelogUrl, "changelogContent": $count($sections) > 0 ? $join($sections, "\\n\\n") }; $latest ? { "releases": $length($current) > 0 and $current != $linux.version ? [$latest, { "version": $current, "digest": "superseded" }] : [$latest], "changelogUrl": $changelogUrl } : { "releases": [] } )',
+      ],
+    },
+  },
+  customManagers: [
+    {
+      customType: "regex",
+      description: "Update Plex Media Server stable version and per-architecture checksums in app/metadata.yaml",
+      managerFilePatterns: ["/^app/metadata\\.yaml$/"],
+      matchStrings: [
+        "  stable:\\n    version: (?<currentValue>[^\\s]+)\\n    checksum:\\n      (?<currentDigest>amd64: sha1:[0-9a-f]{40}\\n      arm64: sha1:[0-9a-f]{40})(?=\\n|$)",
+      ],
+      depNameTemplate: "plex-stable",
+      datasourceTemplate: "custom.plex-stable",
+      versioningTemplate: "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-[0-9a-f]+$",
+      autoReplaceStringTemplate: "  stable:\n    version: {{{newValue}}}\n    checksum:\n      {{{newDigest}}}",
+    },
+  ],
+  packageRules: [
+    {
+      description: "Auto-merge base container images",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["gcr.io/distroless/static-debian13", "docker.io/library/buildpack-deps"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      minimumReleaseAge: null,
+      automerge: true,
+    },
+    {
+      description: "Auto-merge non-major Go updates",
+      matchPackageNames: ["go", "golang/go", "docker.io/library/golang"],
+      matchUpdateTypes: ["minor", "patch", "digest"],
+      minimumReleaseAge: "12 hours",
+      automerge: true,
+    },
+    {
+      description: "Bump the go directive in go.mod alongside Go toolchain updates",
+      matchManagers: ["gomod"],
+      matchDepNames: ["go"],
+      matchDepTypes: ["golang"],
+      rangeStrategy: "bump",
+    },
+    {
+      description: "Group Go version updates across mise, go.mod, and Containerfile",
+      groupName: "go",
+      minimumGroupSize: 3,
+      matchPackageNames: ["go", "golang/go", "docker.io/library/golang"],
+      matchUpdateTypes: ["major", "minor", "patch"],
+      semanticCommitScope: "go",
+      group: {
+        commitMessageTopic: "go",
+      },
+    },
+    {
+      description: "Auto-merge Plex stable minor and patch updates",
+      matchDatasources: ["custom.plex-stable"],
+      minimumReleaseAge: null,
+      semanticCommitScope: "app",
+      commitMessageTopic: "plex-stable",
+      minor: {
+        automerge: true,
+      },
+      patch: {
+        automerge: true,
+      },
+      // The Plex API returns only the latest release. Disable digest updates to drop the synthetic
+      // current-version entry that prevents digest lookup warnings.
+      digest: {
+        enabled: false,
+      },
+    },
+  ],
 }

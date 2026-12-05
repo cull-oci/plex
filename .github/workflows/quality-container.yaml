@@ -1,0 +1,313 @@
+name: Quality - Container
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.full }}
+      minor: ${{ steps.version.outputs.minor }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Extract and validate metadata
+        id: version
+        run: .github/scripts/plex-metadata >> "$GITHUB_OUTPUT"
+
+      - name: Build linux/${{ matrix.arch }} image
+        uses: redhat-actions/buildah-build@v3.1.0
+        with:
+          image: plex
+          tags: pr-${{ matrix.arch }}
+          containerfiles: |
+            app/Containerfile
+          context: app
+          oci: true
+          platform: linux/${{ matrix.arch }}
+          extra-args: |
+            --source-date-epoch=0
+            --rewrite-timestamp
+
+      - name: Export image archive, size, and runtime fingerprint
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          podman image inspect -f '{{.Size}}' "localhost/plex:pr-${ARCH}" > "${RUNNER_TEMP}/size-${ARCH}.txt"
+          # Ubuntu AppArmor restricts unprivileged user namespaces and has no skopeo profile, so enter the namespace via podman.
+          podman unshare skopeo inspect --raw --config "containers-storage:localhost/plex:pr-${ARCH}" | .github/scripts/image-fingerprint > "${RUNNER_TEMP}/fingerprint-${ARCH}.txt"
+          podman save --format docker-archive -o "${RUNNER_TEMP}/plex-${ARCH}.tar" "localhost/plex:pr-${ARCH}"
+
+      - name: Upload linux/${{ matrix.arch }} image artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: plex-${{ matrix.arch }}
+          path: ${{ runner.temp }}/plex-${{ matrix.arch }}.tar
+          retention-days: 1
+          compression-level: 1
+
+      - name: Upload linux/${{ matrix.arch }} image metadata
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: plex-meta-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/size-${{ matrix.arch }}.txt
+            ${{ runner.temp }}/fingerprint-${{ matrix.arch }}.txt
+          retention-days: 1
+
+  smoke-test:
+    name: Smoke Test (${{ matrix.arch }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-26.04
+          - arch: arm64
+            runner: ubuntu-26.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Download image artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: plex-${{ matrix.arch }}
+          path: ${{ runner.temp }}
+
+      - name: Smoke test rootless read-only container
+        env:
+          ARCH: ${{ matrix.arch }}
+          EXPECTED_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cleanup() {
+            docker rm -f plex-smoke >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker load -i "${RUNNER_TEMP}/plex-${ARCH}.tar"
+
+          docker run -d --name plex-smoke \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:uid=65532,gid=65532 \
+            --tmpfs /config:uid=65532,gid=65532 \
+            --tmpfs /transcode:uid=65532,gid=65532 \
+            -p 127.0.0.1:32400:32400 \
+            "localhost/plex:pr-${ARCH}"
+
+          identity=""
+          for _ in $(seq 1 45); do
+            if identity="$(curl -fsS http://127.0.0.1:32400/identity 2>/dev/null)"; then
+              break
+            fi
+            if [[ "$(docker inspect -f '{{.State.Running}}' plex-smoke)" != "true" ]]; then
+              echo "::error::Plex container exited unexpectedly"
+              docker logs plex-smoke
+              exit 1
+            fi
+            sleep 1
+          done
+
+          if [[ -z "${identity}" ]]; then
+            echo "::error::Timed out waiting for Plex /identity endpoint"
+            docker logs plex-smoke
+            exit 1
+          fi
+
+          echo "Plex /identity response: ${identity}"
+          if [[ "${identity}" != *"version=\"${EXPECTED_VERSION}\""* ]]; then
+            echo "::error::Expected version ${EXPECTED_VERSION} in /identity response"
+            exit 1
+          fi
+
+          docker stop -t 15 plex-smoke
+          exit_code="$(docker inspect -f '{{.State.ExitCode}}' plex-smoke)"
+          echo "Container stopped with exit code: ${exit_code}"
+          if [[ "${exit_code}" != "0" && "${exit_code}" != "143" ]]; then
+            echo "::error::Unexpected exit code on SIGTERM: ${exit_code}"
+            docker logs plex-smoke
+            exit 1
+          fi
+
+  trivy:
+    name: Trivy CVE Scan (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Download linux/${{ matrix.arch }} image artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: plex-${{ matrix.arch }}
+          path: ${{ runner.temp }}
+
+      - name: Scan image for vulnerabilities (Trivy)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          input: ${{ runner.temp }}/plex-${{ matrix.arch }}.tar
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+
+  size-diff:
+    name: Size Diff
+    needs: build
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out .github/scripts/image-fingerprint
+      packages: read # inspect or pull baseline image from GHCR for comparison
+    outputs:
+      report: ${{ steps.diff.outputs.report }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download image metadata artifacts
+        uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: plex-meta-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/meta
+
+      - name: Login to GitHub Container Registry
+        continue-on-error: true
+        uses: redhat-actions/podman-login@v2.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compare runtime fingerprints and uncompressed image sizes against the current minor tag
+        id: diff
+        env:
+          REPO_NAME: ${{ github.repository }}
+          MINOR: ${{ needs.build.outputs.minor }}
+          PLEX_VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          base_repo="ghcr.io/${REPO_NAME,,}"
+          base_ref="${base_repo}:${MINOR}"
+          report="${RUNNER_TEMP}/size-diff.md"
+
+          fmt_mib() {
+            awk -v n="$1" 'BEGIN { printf "%.2f MiB", n / 1048576 }'
+          }
+
+          base_pinned=""
+          if skopeo inspect --raw "docker://${base_ref}" > "${RUNNER_TEMP}/base-index.json" 2>/dev/null; then
+            base_digest="$(skopeo manifest-digest "${RUNNER_TEMP}/base-index.json")"
+            base_pinned="${base_repo}@${base_digest}"
+          fi
+
+          declare -A same_fp
+          all_unchanged=true
+          for arch in amd64 arm64; do
+            pr_fp="$(tr -d '[:space:]' < "${RUNNER_TEMP}/meta/fingerprint-${arch}.txt")"
+            base_fp=""
+            if [[ -n "${base_pinned}" ]] && base_json="$(skopeo inspect --raw --config --override-os linux --override-arch "${arch}" "docker://${base_pinned}" 2>/dev/null)"; then
+              base_fp="$(.github/scripts/image-fingerprint <<< "${base_json}" || true)"
+            fi
+            if [[ -n "${base_fp}" && "${pr_fp}" == "${base_fp}" ]]; then
+              same_fp[${arch}]=true
+            else
+              same_fp[${arch}]=false
+              all_unchanged=false
+            fi
+          done
+
+          {
+            echo "### Container Image Size Report (\`${PLEX_VERSION}\`)"
+            echo ""
+            if [[ "${all_unchanged}" == "true" ]]; then
+              echo "Image layers and runtime config match \`${base_ref}\` for \`linux/amd64\` and \`linux/arm64\`."
+            else
+              echo "Uncompressed image sizes compared against \`${base_ref}\`:"
+              echo ""
+              echo "| Platform | PR Size | Baseline (\`:${MINOR}\`) | Delta |"
+              echo "| :--- | ---: | ---: | ---: |"
+
+              for arch in amd64 arm64; do
+                pr_b="$(tr -d '[:space:]' < "${RUNNER_TEMP}/meta/size-${arch}.txt")"
+                pr_str="$(fmt_mib "${pr_b}")"
+
+                if [[ "${same_fp[${arch}]}" == "true" ]]; then
+                  base_str="n/a"
+                  delta_str="layers and runtime config match"
+                elif [[ -z "${base_pinned}" ]]; then
+                  base_str="n/a"
+                  delta_str="n/a (baseline unavailable)"
+                elif base_id="$(podman pull -q --platform "linux/${arch}" "${base_pinned}")"; then
+                  base_b="$(podman image inspect -f '{{.Size}}' "${base_id}")"
+                  base_str="$(fmt_mib "${base_b}")"
+                  delta_str="$(awk -v pr="${pr_b}" -v base="${base_b}" 'BEGIN {
+                    diff = pr - base
+                    pct = (base > 0) ? (diff / base * 100.0) : 0.0
+                    sign = (diff > 0) ? "+" : ""
+                    printf "%s%.2f MiB (%s%.2f%%)", sign, diff / 1048576, sign, pct
+                  }')"
+                else
+                  base_str="n/a"
+                  delta_str="n/a (pull failed; see job log)"
+                fi
+
+                echo "| \`linux/${arch}\` | ${pr_str} | ${base_str} | ${delta_str} |"
+              done
+            fi
+          } > "${report}"
+
+          cat "${report}" >> "${GITHUB_STEP_SUMMARY}"
+          eof="$(mktemp -u XXXXXXXXXXXXXXXX)"
+          {
+            echo "report<<${eof}"
+            cat "${report}"
+            echo "${eof}"
+          } >> "${GITHUB_OUTPUT}"
+
+  comment-size-diff:
+    name: Comment Size Diff
+    needs: size-diff
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write # post or update sticky size-diff comment on the PR
+    steps:
+      - name: Post or update PR size diff comment
+        uses: marocchino/sticky-pull-request-comment@v3.0.5
+        with:
+          header: container-size-diff
+          message: ${{ needs.size-diff.outputs.report }}

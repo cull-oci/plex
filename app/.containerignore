@@ -1,0 +1,4 @@
+Containerfile
+.containerignore
+**/.DS_Store
+**/*.md
