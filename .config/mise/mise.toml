@@ -8,7 +8,9 @@ hadolint = "2.15.1"
 hk = "2.15.0"
 jactionlint = "2.7.0"
 "npm:markdownlint-cli" = "0.50.1"
-"npm:renovate" = { version = "45.15.1", trust_policy_excludes = ["@yarnpkg/libzip"] }
+"npm:renovate" = { version = "45.15.1", allow_builds = ["re2"], trust_policy_excludes = [
+  "@yarnpkg/libzip",
+] }
 pkl = "0.33.1"
 shellcheck = "0.12.0"
 

@@ -362,12 +362,16 @@ specifiers = ["0.50.1"]
 
 [[tools."npm:renovate"]]
 version = "45.15.1"
-aube = { path = "locks/npm-renovate/45.15.1~dd67d2de", digest = "sha256:1d09c7ab609332c1f073c8b6a5f42f01e189b354ac498ef3b05948ac7aaaed1f" }
+aube = { path = "locks/npm-renovate/45.15.1~8939fb53", digest = "sha256:1d09c7ab609332c1f073c8b6a5f42f01e189b354ac498ef3b05948ac7aaaed1f" }
 backend = "npm:renovate"
 specifiers = ["45.15.1"]
 
 [tools."npm:renovate".options]
+allow_builds = '["re2"]'
 trust_policy_excludes = '["@yarnpkg/libzip"]'
+
+[tools."npm:renovate".provenance]
+repository = "github.com/renovatebot/renovate"
 
 [[tools.pkl]]
 version = "0.33.1"
