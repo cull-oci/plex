@@ -5,7 +5,7 @@ editorconfig-checker = "4.0.2"
 go = "1.27.5"
 golangci-lint = "2.15.0"
 hadolint = "2.15.1"
-hk = "2.15.0"
+hk = "2.16.0"
 jactionlint = "2.7.0"
 "npm:markdownlint-cli" = "0.50.1"
 "npm:renovate" = { version = "45.15.1", allow_builds = ["re2"], trust_policy_excludes = [
