@@ -6,7 +6,7 @@ go = "1.27.5"
 golangci-lint = "2.15.0"
 hadolint = "2.15.1"
 hk = "2.15.0"
-jactionlint = "2.7.0"
+jactionlint = "v2.7.1"
 "npm:markdownlint-cli" = "0.50.1"
 "npm:renovate" = { version = "45.15.1", allow_builds = ["re2"], trust_policy_excludes = [
   "@yarnpkg/libzip",
