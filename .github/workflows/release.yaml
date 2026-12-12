@@ -191,7 +191,7 @@ jobs:
       - name: Push multi-arch image to GitHub Container Registry
         id: push
         if: steps.compare.outputs.changed == 'true'
-        uses: redhat-actions/push-to-registry@v3.0.0
+        uses: redhat-actions/push-to-registry@v3.0.1
         with:
           tags: ${{ steps.build.outputs.tags }}
           extra-args: |
