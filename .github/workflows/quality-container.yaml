@@ -35,7 +35,7 @@ jobs:
         run: .github/scripts/plex-metadata >> "$GITHUB_OUTPUT"
 
       - name: Build linux/${{ matrix.arch }} image
-        uses: redhat-actions/buildah-build@v3.1.0
+        uses: redhat-actions/buildah-build@v3.2.0
         with:
           image: plex
           tags: pr-${{ matrix.arch }}
