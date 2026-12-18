@@ -307,7 +307,7 @@ jobs:
       pull-requests: write # post or update sticky size-diff comment on the PR
     steps:
       - name: Post or update PR size diff comment
-        uses: marocchino/sticky-pull-request-comment@v3.0.5
+        uses: marocchino/sticky-pull-request-comment@v4.0.2
         with:
           header: container-size-diff
           message: ${{ needs.size-diff.outputs.report }}
