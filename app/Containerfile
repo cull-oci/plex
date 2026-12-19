@@ -1,6 +1,6 @@
 FROM --platform=$BUILDPLATFORM docker.io/mikefarah/yq:4.54.3@sha256:7834187596ad56fd5a81436114e0b0b9dd54c91bb43946d1f7145b2be5f9c3d2 AS yaml-tool
 
-FROM --platform=$BUILDPLATFORM docker.io/library/buildpack-deps:trixie-curl@sha256:7b0be211f92be19e2698686857d77f3e2aaab4e61c5a7ad1b2c38d99032e4be0 AS fetch
+FROM --platform=$BUILDPLATFORM docker.io/library/buildpack-deps:trixie-curl@sha256:913983eb93286eb9744814b63737c6015887fa8af1ecbb06bdc4affa47501dd9 AS fetch
 
 ARG TARGETARCH
 ARG CHANNEL=stable
