@@ -80,7 +80,7 @@ jobs:
 
       - name: Build reproducible multi-arch image
         id: build
-        uses: redhat-actions/buildah-build@v3.1.0
+        uses: redhat-actions/buildah-build@v3.2.0
         with:
           tags: ${{ steps.meta.outputs.image }}:sha-${{ github.sha }}
           labels: ${{ steps.meta.outputs.annotations }}
