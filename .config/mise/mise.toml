@@ -11,7 +11,7 @@ jactionlint = "2.7.0"
 "npm:renovate" = { version = "45.15.1", allow_builds = ["re2"], trust_policy_excludes = [
   "@yarnpkg/libzip",
 ] }
-pkl = "0.33.1"
+pkl = "0.33.2"
 shellcheck = "0.12.0"
 
 [env]
