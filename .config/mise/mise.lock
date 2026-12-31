@@ -3,51 +3,51 @@
 lockfile_version = 5
 
 [[tools."aqua:oxc-project/oxc/oxfmt"]]
-version = "0.81.0"
+version = "0.85.0"
 backend = "aqua:oxc-project/oxc/oxfmt"
-specifiers = ["0.81.0"]
+specifiers = ["0.85.0"]
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.linux-arm64"]
-checksum = "sha256:96c53506fcc9cdded4af60079101fe391331b4335fd83b9eb0b9833f0e764089"
+checksum = "sha256:d51e86354030908abe1a59563574144b269de02f4bee189fea8eb4719b487ec5"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686405"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662112"
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.linux-arm64-musl"]
-checksum = "sha256:b4866b609d3c14e0b538d176178ff6ba261ec6f096b1200d04640181a14d19ce"
+checksum = "sha256:28ce10304567adc68c75d9e085b0fb303cb94f7a6bbc1f95693ece2d2b2fa80f"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-aarch64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686407"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662122"
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.linux-x64"]
-checksum = "sha256:89872089d23a5dead28cccae65ebb3c370c2b4b32e75db43212b8e4730921d40"
+checksum = "sha256:17867dd5314c0a804527665742a52676ab0145cea8f12a30a8cd19c328c6b7cb"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686474"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662487"
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.linux-x64-musl"]
-checksum = "sha256:8246062ab4b2fe48c6a69c0aada3998d1146508e1a99e8c561bd421a775e6ae5"
+checksum = "sha256:745dc14ee7ec98854d72a634c6341dd4dccad201a5dd3c164b4542e2faea46c6"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-x86_64-unknown-linux-musl.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686489"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662531"
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.macos-arm64"]
-checksum = "sha256:4bc75fd3da9637d4a63ac692f91cf5b6d80157a835dff14c3a3f01e2a9b8ad7c"
+checksum = "sha256:854504568b95cdbd7955c167f8294a192cba7351229054186fa0778daa56df74"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686410"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662121"
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.macos-x64"]
-checksum = "sha256:ee2d9642b55248b4f289a4aef817d489e6a98f52b81931451a47247c0316af66"
+checksum = "sha256:b05d1ea2ee95f4f0c83672494aa914ebaced0ceb4a9c88016c36d52dbbce0cf2"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-x86_64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686465"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-x86_64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662325"
 
 [tools."aqua:oxc-project/oxc/oxfmt"."platforms.windows-x64"]
-checksum = "sha256:60c7d3959f4b1a72d32dd7b313c7b87a1539af63afb8c53a5d319c13ae0f87e8"
+checksum = "sha256:17e862a685bcd7e6f89462c2f37c561c49d047fbabd4b9c714afe79fba45b92b"
 checksum_source = "mise-versions"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.81.0/oxfmt-x86_64-pc-windows-msvc.zip"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/812686466"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.85.0/oxfmt-x86_64-pc-windows-msvc.zip"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/957662430"
 
 [[tools.editorconfig-checker]]
 version = "4.0.2"
