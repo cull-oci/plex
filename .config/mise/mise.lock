@@ -361,10 +361,10 @@ backend = "npm:markdownlint-cli"
 specifiers = ["0.50.1"]
 
 [[tools."npm:renovate"]]
-version = "45.15.1"
-aube = { path = "locks/npm-renovate/45.15.1~8939fb53", digest = "sha256:1d09c7ab609332c1f073c8b6a5f42f01e189b354ac498ef3b05948ac7aaaed1f" }
+version = "45.60.2"
+aube = { path = "locks/npm-renovate/45.60.2~8939fb53", digest = "sha256:328843c7d3e4f8f057bab80589aea5ad2404e0ed8137e78f70b2056c57944373" }
 backend = "npm:renovate"
-specifiers = ["45.15.1"]
+specifiers = ["45.60.2"]
 
 [tools."npm:renovate".options]
 allow_builds = '["re2"]'
